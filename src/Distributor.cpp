@@ -1,9 +1,9 @@
 #include "Distributor.h"
+#include "AluHelpers.h"
 #include "Candidate.h"
 #include "Classifier.h"
 #include "Config.h"
 #include "Inspector.h"
-#include "AluHelpers.h"
 
 namespace
 {
@@ -18,12 +18,17 @@ namespace
 	{
 		std::string              key;
 		std::uint32_t            entries{ 0 };
-		std::uint32_t            equipment{ 0 };
+		std::uint32_t            plain{ 0 };
+		std::uint32_t            weapons{ 0 };
+		std::uint32_t            armors{ 0 };
+		int                      tMin{ kTierCount };
+		int                      tMax{ 0 };
 		std::vector<std::string> samples;
 	};
 
-	// Lista leveled lists vanilla que contem armas/armaduras, para voce escolher os alvos.
-	std::vector<ListInfo> DiscoverLists(RE::TESDataHandler* dh)
+	// Lista leveled lists vanilla "de equipamento comum" (maioria de armas/armaduras NAO encantadas),
+	// com a faixa de tiers que elas cobrem, para voce escolher os alvos.
+	std::vector<ListInfo> DiscoverLists(RE::TESDataHandler* dh, const classifier::Calibration& cal)
 	{
 		const auto&           cfg = Config::Get();
 		std::vector<ListInfo> out;
@@ -35,28 +40,59 @@ namespace
 			info.entries = lvli->numEntries;
 			for (std::uint32_t i = 0; i < lvli->numEntries; ++i) {
 				auto* f = lvli->entries[i].form;
-				if (f && (f->Is(RE::FormType::Weapon) || f->Is(RE::FormType::Armor))) {
-					++info.equipment;
-					if (info.samples.size() < 3) {
-						const char* n = f->GetName();
-						info.samples.emplace_back(n ? n : "?");
-					}
+				if (!f) continue;
+
+				Candidate c;
+				bool      ok = false;
+				if (f->Is(RE::FormType::Weapon)) {
+					ok = !inspector::CheckStructural(static_cast<RE::TESObjectWEAP*>(f), c, true);
+				} else if (f->Is(RE::FormType::Armor)) {
+					ok = !inspector::CheckStructural(static_cast<RE::TESObjectARMO*>(f), c, true);
 				}
+				if (!ok) continue;
+
+				++info.plain;
+				if (c.category == Category::kWeapon) ++info.weapons;
+				else ++info.armors;
+
+				const int t = classifier::AbsTier(classifier::PowerOf(c, cal));
+				info.tMin = std::min(info.tMin, t);
+				info.tMax = std::max(info.tMax, t);
+				if (info.samples.size() < 3) info.samples.push_back(c.name);
 			}
-			if (info.equipment >= 3) out.push_back(std::move(info));
+			if (info.plain >= 3 && info.plain * 10 >= info.entries * 7) out.push_back(std::move(info));
 		}
+
+		std::sort(out.begin(), out.end(), [](const ListInfo& a, const ListInfo& b) {
+			const int ca = a.weapons >= a.armors ? 0 : 1;
+			const int cb = b.weapons >= b.armors ? 0 : 1;
+			if (ca != cb) return ca < cb;
+			if (a.tMin != b.tMin) return a.tMin < b.tMin;
+			if (a.tMax != b.tMax) return a.tMax < b.tMax;
+			return a.key < b.key;
+		});
 		return out;
 	}
 
-	// Escolhe ate 'capacity' itens, alternando entre plugins para nenhum mod dominar a lista.
-	std::vector<const Candidate*> Pick(const std::vector<const Candidate*>& pool, std::size_t capacity)
+	// Escolhe ate 'capacity' itens, alternando entre plugins e limitando variantes quase identicas.
+	std::vector<const Candidate*> Pick(const std::vector<const Candidate*>& pool, std::size_t capacity, std::size_t variantCap)
 	{
 		std::map<std::string, std::vector<const Candidate*>> byPlugin;
 		for (auto* c : pool) byPlugin[c->plugin].push_back(c);
+
 		for (auto& [_, v] : byPlugin) {
 			std::sort(v.begin(), v.end(), [](const Candidate* a, const Candidate* b) {
 				return (a->form->GetFormID() * 2654435761u) < (b->form->GetFormID() * 2654435761u);
 			});
+			if (variantCap > 0) {
+				std::map<std::string, std::size_t> seen;
+				std::vector<const Candidate*>      kept;
+				for (auto* c : v) {
+					const std::string family = c->subtype + "|" + std::to_string(c->stat) + "|" + std::to_string(c->tier);
+					if (++seen[family] <= variantCap) kept.push_back(c);
+				}
+				v.swap(kept);
+			}
 		}
 
 		std::vector<const Candidate*> picked;
@@ -133,29 +169,35 @@ void distributor::Run()
 		return;
 	}
 
-	// 1. Escanear e filtrar
+	// 1. Calibrar com o vanilla
+	const auto cal = classifier::Calibrate(dh);
+	logger::info("Calibracao vanilla: {} faixas.", cal.size());
+
+	// 2. Escanear, filtrar e pontuar
 	std::vector<Candidate>             cands;
 	std::map<std::string, std::size_t> rejects;
 	if (cfg.includeWeapons) {
 		for (auto* w : dh->GetFormArray<RE::TESObjectWEAP>()) {
 			Candidate c;
-			if (auto r = inspector::Check(w, c)) ++rejects[*r];
-			else cands.push_back(c);
+			if (auto r = inspector::Check(w, c)) { ++rejects[*r]; continue; }
+			if (auto r = classifier::Score(c, cal)) { ++rejects[*r]; continue; }
+			cands.push_back(c);
 		}
 	}
 	if (cfg.includeArmor) {
 		for (auto* a : dh->GetFormArray<RE::TESObjectARMO>()) {
 			Candidate c;
-			if (auto r = inspector::Check(a, c)) ++rejects[*r];
-			else cands.push_back(c);
+			if (auto r = inspector::Check(a, c)) { ++rejects[*r]; continue; }
+			if (auto r = classifier::Score(c, cal)) { ++rejects[*r]; continue; }
+			cands.push_back(c);
 		}
 	}
 
-	// 2. Classificar
+	// 3. Classificar
 	const auto groups = classifier::Classify(cands);
 	logger::info("{} candidatos de {} grupos plugin/categoria.", cands.size(), groups.size());
 
-	// 3. Relatorio
+	// 4. Relatorio
 	std::filesystem::path reportPath = "Data/SKSE/Plugins/AutomaticLeveledList_Report.txt";
 	std::ofstream         rep(reportPath);
 	if (!rep.is_open()) {
@@ -165,24 +207,33 @@ void distributor::Run()
 		}
 	}
 	if (rep.is_open()) {
+		rep << "\xEF\xBB\xBF";  // BOM UTF-8: editores passam a mostrar os acentos corretamente
 		rep << "AutomaticLeveledList - relatorio (dryRun = " << (cfg.dryRun ? "true" : "false") << ")\n\n";
-		rep << "== Itens rejeitados por motivo ==\n";
+
+		rep << "== Calibracao vanilla (power 0 = lo, 1 = hi; tipos sem linha usam a tabela de reserva) ==\n";
+		for (auto& [k, r] : cal) {
+			rep << "  " << k << "  lo=" << r.lo << "  hi=" << r.hi << "  amostras=" << r.samples << "\n";
+		}
+
+		rep << "\n== Itens rejeitados por motivo ==\n";
 		for (auto& [reason, n] : rejects) rep << "  " << n << "  " << reason << "\n";
 
 		rep << "\n== Grupos (plugin / categoria) ==\n";
 		for (auto& g : groups) {
 			rep << "[" << g.plugin << "] " << CatName(g.category) << "  itens=" << g.count << "  p90(power)=" << g.p90
-				<< "  inflado=" << (g.inflated ? "sim" : "nao") << "  metodo=" << g.method << "\n";
+				<< "  metodo=" << g.method << "\n";
 			for (auto& c : cands) {
 				if (c.plugin != g.plugin || c.category != g.category) continue;
 				rep << "    T" << c.tier << " (abs " << c.tierAbs << ", rel " << c.tierRel << ")  " << c.name << "  |  " << c.subtype
-					<< "  stat=" << c.stat << " base=" << c.baseline << " power=" << c.power << "  |  " << alu::FormKey(c.form) << "\n";
+					<< "  stat=" << c.stat << " power=" << c.power << "  |  " << alu::FormKey(c.form) << "\n";
 			}
 		}
 
-		rep << "\n== Leveled lists vanilla com armas/armaduras (candidatas a alvo) ==\n";
-		for (auto& l : DiscoverLists(dh)) {
-			rep << "  " << l.key << "  entradas=" << l.entries << "  equip=" << l.equipment << "  ex.: ";
+		rep << "\n== Leveled lists vanilla de equipamento comum (candidatas a alvo) ==\n";
+		for (auto& l : DiscoverLists(dh, cal)) {
+			const char* cat = (l.weapons && l.armors) ? "mixed" : (l.weapons ? "weapon" : "armor");
+			rep << "  " << l.key << "  [" << cat << "]  T" << l.tMin << "-T" << l.tMax << "  entradas=" << l.entries << "  planas=" << l.plain
+				<< "  ex.: ";
 			for (auto& s : l.samples) rep << s << "; ";
 			rep << "\n";
 		}
@@ -191,7 +242,7 @@ void distributor::Run()
 		logger::error("Nao foi possivel criar o relatorio em nenhum local.");
 	}
 
-	// 4. Injecao
+	// 5. Injecao
 	if (cfg.targets.empty()) {
 		logger::info("Nenhum alvo configurado. Nada a injetar.");
 		return;
@@ -217,7 +268,7 @@ void distributor::Run()
 		}
 		const std::size_t used = list->numEntries;
 		const std::size_t capacity = cfg.maxEntriesPerList > used ? cfg.maxEntriesPerList - used : 0;
-		const auto        picked = Pick(pool, capacity);
+		const auto        picked = Pick(pool, capacity, cfg.variantCap);
 
 		if (cfg.dryRun) {
 			logger::info("[dryRun] {} receberia {} de {} itens (capacidade {}).", rule.list, picked.size(), pool.size(), capacity);
