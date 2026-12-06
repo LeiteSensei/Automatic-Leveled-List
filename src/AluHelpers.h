@@ -1,0 +1,50 @@
+#pragma once
+#include "PCH.h"
+
+namespace alu
+{
+	inline std::string Lower(std::string_view s)
+	{
+		std::string out(s);
+		std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		return out;
+	}
+
+	inline bool IEquals(std::string_view a, std::string_view b) { return Lower(a) == Lower(b); }
+
+	inline bool InList(const std::vector<std::string>& list, std::string_view s)
+	{
+		for (auto& e : list) {
+			if (IEquals(e, s)) return true;
+		}
+		return false;
+	}
+
+	// Plugin que DEFINIU o form (o primeiro da lista de arquivos), nao o que sobrescreve.
+	inline std::string PluginOf(const RE::TESForm* f)
+	{
+		const auto* file = f ? f->GetFile(0) : nullptr;
+		return file ? std::string(file->GetFilename()) : std::string{};
+	}
+
+	// "Plugin.esp|0x00001234" (FormID local, sem o indice de load order)
+	inline std::string FormKey(const RE::TESForm* f)
+	{
+		char buf[16];
+		std::snprintf(buf, sizeof(buf), "0x%08X", static_cast<unsigned>(f->GetLocalFormID()));
+		return PluginOf(f) + "|" + buf;
+	}
+
+	inline bool ParseFormKey(const std::string& key, std::string& plugin, RE::FormID& id)
+	{
+		const auto sep = key.find('|');
+		if (sep == std::string::npos) return false;
+		plugin = key.substr(0, sep);
+		try {
+			id = static_cast<RE::FormID>(std::stoul(key.substr(sep + 1), nullptr, 16));
+		} catch (...) {
+			return false;
+		}
+		return true;
+	}
+}
