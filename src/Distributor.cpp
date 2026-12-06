@@ -3,7 +3,7 @@
 #include "Classifier.h"
 #include "Config.h"
 #include "Inspector.h"
-#include "Util.h"
+#include "AluHelpers.h"
 
 namespace
 {
@@ -28,10 +28,10 @@ namespace
 		const auto&           cfg = Config::Get();
 		std::vector<ListInfo> out;
 		for (auto* lvli : dh->GetFormArray<RE::TESLevItem>()) {
-			if (!lvli || !util::InList(cfg.vanillaPlugins, util::PluginOf(lvli))) continue;
+			if (!lvli || !alu::InList(cfg.vanillaPlugins, alu::PluginOf(lvli))) continue;
 
 			ListInfo info;
-			info.key = util::FormKey(lvli);
+			info.key = alu::FormKey(lvli);
 			info.entries = lvli->numEntries;
 			for (std::uint32_t i = 0; i < lvli->numEntries; ++i) {
 				auto* f = lvli->entries[i].form;
@@ -75,10 +75,25 @@ namespace
 
 	std::size_t Append(RE::TESLevItem* list, const std::vector<const Candidate*>& items)
 	{
-		const auto&                   cfg = Config::Get();
+		const auto&       cfg = Config::Get();
+		const std::size_t oldN = list->numEntries;
+
+		// 'entries' e um RE::SimpleArray: o tamanho real fica num cabecalho antes dos dados.
+		// Se nao bater com numEntries, nao mexemos (evita corromper memoria).
+		if (list->entries.size() != oldN) {
+			logger::warn("{}: numEntries ({}) difere do tamanho real do array ({}). Lista ignorada.", alu::FormKey(list), oldN, list->entries.size());
+			return 0;
+		}
+
 		std::unordered_set<RE::FormID> existing;
-		for (std::uint32_t i = 0; i < list->numEntries; ++i) {
-			if (list->entries[i].form) existing.insert(list->entries[i].form->GetFormID());
+		for (std::size_t i = 0; i < oldN; ++i) {
+			const auto& entry = list->entries[i];
+			if (entry.itemExtra) {
+				// resize() move os elementos e destroi os antigos; com extra data isso e arriscado.
+				logger::warn("{}: entrada com itemExtra. Lista ignorada por seguranca.", alu::FormKey(list));
+				return 0;
+			}
+			if (entry.form) existing.insert(entry.form->GetFormID());
 		}
 
 		std::vector<RE::LEVELED_OBJECT> toAdd;
@@ -93,19 +108,14 @@ namespace
 		}
 		if (toAdd.empty()) return 0;
 
-		const std::size_t oldN = list->numEntries;
 		const std::size_t newN = oldN + toAdd.size();
 		if (newN > 255) return 0;
 
-		auto* arr = static_cast<RE::LEVELED_OBJECT*>(RE::calloc(newN, sizeof(RE::LEVELED_OBJECT)));
-		if (!arr) return 0;
-		if (oldN > 0 && list->entries) std::memcpy(arr, list->entries, oldN * sizeof(RE::LEVELED_OBJECT));
-		std::copy(toAdd.begin(), toAdd.end(), arr + oldN);
-
-		auto* old = list->entries;
-		list->entries = arr;
+		list->entries.resize(newN);  // aloca com o heap do jogo, no formato que o jogo espera
+		for (std::size_t i = 0; i < toAdd.size(); ++i) {
+			list->entries[oldN + i] = toAdd[i];
+		}
 		list->numEntries = static_cast<std::uint8_t>(newN);
-		if (old) RE::free(old);
 		return toAdd.size();
 	}
 }
@@ -158,7 +168,7 @@ void distributor::Run()
 			for (auto& c : cands) {
 				if (c.plugin != g.plugin || c.category != g.category) continue;
 				rep << "    T" << c.tier << " (abs " << c.tierAbs << ", rel " << c.tierRel << ")  " << c.name << "  |  " << c.subtype
-					<< "  stat=" << c.stat << " base=" << c.baseline << " power=" << c.power << "  |  " << util::FormKey(c.form) << "\n";
+					<< "  stat=" << c.stat << " base=" << c.baseline << " power=" << c.power << "  |  " << alu::FormKey(c.form) << "\n";
 			}
 		}
 
@@ -181,7 +191,7 @@ void distributor::Run()
 
 		std::string plugin;
 		RE::FormID  id{};
-		if (!util::ParseFormKey(rule.list, plugin, id)) {
+		if (!alu::ParseFormKey(rule.list, plugin, id)) {
 			logger::warn("Alvo invalido: '{}'", rule.list);
 			continue;
 		}
