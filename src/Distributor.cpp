@@ -122,8 +122,10 @@ namespace
 
 void distributor::Run()
 {
+	logger::info("Run() iniciado.");
 	auto& cfg = Config::Get();
 	cfg.Load("Data/SKSE/Plugins/AutomaticLeveledList.json");
+	logger::info("Config carregada. dryRun = {}, alvos = {}.", cfg.dryRun, cfg.targets.size());
 
 	auto* dh = RE::TESDataHandler::GetSingleton();
 	if (!dh) {
@@ -154,9 +156,15 @@ void distributor::Run()
 	logger::info("{} candidatos de {} grupos plugin/categoria.", cands.size(), groups.size());
 
 	// 3. Relatorio
-	const auto logDir = logger::log_directory();
-	if (logDir) {
-		std::ofstream rep(*logDir / "AutomaticLeveledList_Report.txt");
+	std::filesystem::path reportPath = "Data/SKSE/Plugins/AutomaticLeveledList_Report.txt";
+	std::ofstream         rep(reportPath);
+	if (!rep.is_open()) {
+		if (const auto d = logger::log_directory()) {
+			reportPath = *d / "AutomaticLeveledList_Report.txt";
+			rep.open(reportPath);
+		}
+	}
+	if (rep.is_open()) {
 		rep << "AutomaticLeveledList - relatorio (dryRun = " << (cfg.dryRun ? "true" : "false") << ")\n\n";
 		rep << "== Itens rejeitados por motivo ==\n";
 		for (auto& [reason, n] : rejects) rep << "  " << n << "  " << reason << "\n";
@@ -178,7 +186,9 @@ void distributor::Run()
 			for (auto& s : l.samples) rep << s << "; ";
 			rep << "\n";
 		}
-		logger::info("Relatorio escrito em '{}'.", (*logDir / "AutomaticLeveledList_Report.txt").string());
+		logger::info("Relatorio escrito em '{}'.", reportPath.string());
+	} else {
+		logger::error("Nao foi possivel criar o relatorio em nenhum local.");
 	}
 
 	// 4. Injecao

@@ -4,12 +4,22 @@ namespace
 {
 	void SetupLog()
 	{
-		auto path = logger::log_directory();
-		if (!path) return;
-		*path /= "AutomaticLeveledList.log";
+		// Tenta dois destinos: ao lado da DLL e na pasta de logs do SKSE (Documentos).
+		std::vector<spdlog::sink_ptr> sinks;
+		const auto                    tryAdd = [&](const std::filesystem::path& p) {
+            try {
+                sinks.push_back(std::make_shared<spdlog::sinks::basic_file_sink_mt>(p.string(), true));
+            } catch (...) {
+            }
+		};
 
-		auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(path->string(), true);
-		auto log = std::make_shared<spdlog::logger>("global log", std::move(sink));
+		tryAdd("Data/SKSE/Plugins/AutomaticLeveledList.log");
+		if (auto dir = logger::log_directory()) {
+			tryAdd(*dir / "AutomaticLeveledList.log");
+		}
+		if (sinks.empty()) return;
+
+		auto log = std::make_shared<spdlog::logger>("global log", sinks.begin(), sinks.end());
 		log->set_level(spdlog::level::info);
 		log->flush_on(spdlog::level::info);
 		spdlog::set_default_logger(std::move(log));
@@ -18,6 +28,7 @@ namespace
 
 	void OnMessage(SKSE::MessagingInterface::Message* msg)
 	{
+		logger::info("Mensagem SKSE recebida: tipo {}", static_cast<std::uint32_t>(msg->type));
 		if (msg->type != SKSE::MessagingInterface::kDataLoaded) return;
 		try {
 			distributor::Run();
