@@ -28,15 +28,16 @@ struct Config
 	std::vector<std::string> vanillaPlugins{ "Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm" };
 	std::vector<std::string> blacklistPlugins;
 	std::vector<std::string> blacklistFormIds;
-	std::vector<std::string> blacklistNameContains{ "debug", "dummy", "do not use", "unused", "dnu " };
+	std::vector<std::string> blacklistNameContains{ "debug", "dummy", "do not use", "unused", "dnu ", "blabla", "empty weapon", "(replica)", "(rplica)", "fishing rod", "vara de pesca", "vara de pescar" };
 
 	std::vector<std::uint16_t>            tierLevels{ 1, 8, 18, 30, 42 };
 	std::string                           mode{ "hybrid" };  // absolute | relative | hybrid
-	float                                 inflationThreshold{ 3.0f };
+	float                                 maxOverVanilla{ 2.0f };  // rejeita stat > N x maximo vanilla (0 = desliga)
 	std::size_t                           minItemsForRelative{ 6 };
 	std::map<std::string, PluginOverride> pluginOverrides;
 
 	std::size_t             maxEntriesPerList{ 255 };
+	std::size_t             variantCap{ 3 };  // max. de itens "iguais" (mesmo plugin/tipo/stat/tier) por lista alvo (0 = sem limite)
 	std::vector<TargetRule> targets;
 
 	static Config& Get()

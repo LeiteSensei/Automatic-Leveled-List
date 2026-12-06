@@ -10,6 +10,16 @@ namespace alu
 		return out;
 	}
 
+	// Minusculas e sem bytes nao-ASCII: casa "(replica)" com "(r\xC3\xA9plica)" e variacoes de encoding.
+	inline std::string FoldAscii(std::string_view s)
+	{
+		std::string out;
+		for (unsigned char ch : s) {
+			if (ch < 0x80) out.push_back(static_cast<char>(std::tolower(ch)));
+		}
+		return out;
+	}
+
 	inline bool IEquals(std::string_view a, std::string_view b) { return Lower(a) == Lower(b); }
 
 	inline bool InList(const std::vector<std::string>& list, std::string_view s)

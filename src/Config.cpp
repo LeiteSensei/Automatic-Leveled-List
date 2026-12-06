@@ -47,7 +47,7 @@ void Config::Load(const std::filesystem::path& path)
 		const auto& c = j["classification"];
 		Read(c, "tierLevels", tierLevels);
 		Read(c, "mode", mode);
-		Read(c, "inflationThreshold", inflationThreshold);
+		Read(c, "maxOverVanilla", maxOverVanilla);
 		Read(c, "minItemsForRelative", minItemsForRelative);
 		if (c.contains("pluginOverrides") && c["pluginOverrides"].is_object()) {
 			for (auto& [name, v] : c["pluginOverrides"].items()) {
@@ -61,6 +61,7 @@ void Config::Load(const std::filesystem::path& path)
 
 	if (j.contains("limits") && j["limits"].is_object()) {
 		Read(j["limits"], "maxEntriesPerList", maxEntriesPerList);
+		Read(j["limits"], "variantCap", variantCap);
 	}
 
 	if (j.contains("targets") && j["targets"].is_array()) {

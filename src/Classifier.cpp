@@ -1,18 +1,103 @@
 #include "Classifier.h"
-#include "Config.h"
 #include "AluHelpers.h"
+#include "Config.h"
+#include "Inspector.h"
+
+#include <cmath>
 
 namespace
 {
-	// Tier por valor absoluto, comparando com o equivalente de ferro vanilla (power = 1.0).
-	int AbsTier(float m)
+	// Reserva, usada so se o vanilla tiver poucas amostras de uma classe.
+	classifier::Range Fallback(const std::string& key)
 	{
-		if (m < 1.25f) return 0;
-		if (m < 1.60f) return 1;
-		if (m < 2.00f) return 2;
-		if (m < 2.50f) return 3;
-		return 4;
+		static const std::map<std::string, std::pair<float, float>> table = {
+			{ "weapon:OneHandSword", { 7.0f, 14.0f } },
+			{ "weapon:OneHandDagger", { 4.0f, 10.0f } },
+			{ "weapon:OneHandAxe", { 8.0f, 16.0f } },
+			{ "weapon:OneHandMace", { 9.0f, 18.0f } },
+			{ "weapon:TwoHandSword", { 11.0f, 22.0f } },
+			{ "weapon:TwoHandAxe", { 12.0f, 25.0f } },
+			{ "weapon:Bow", { 7.0f, 18.0f } },
+			{ "weapon:Crossbow", { 19.0f, 30.0f } },
+			{ "armor:Body", { 25.0f, 50.0f } },
+			{ "armor:Shield", { 20.0f, 40.0f } },
+			{ "armor:Head", { 15.0f, 28.0f } },
+			{ "armor:Hands", { 10.0f, 20.0f } },
+			{ "armor:Feet", { 10.0f, 20.0f } },
+		};
+		classifier::Range r;
+		const auto        it = table.find(key);
+		r.lo = it != table.end() ? it->second.first : 1.0f;
+		r.hi = it != table.end() ? it->second.second : 2.0f;
+		return r;
 	}
+
+	classifier::Range Lookup(const classifier::Calibration& cal, const Candidate& c)
+	{
+		const auto it = cal.find(RangeKey(c));
+		return it != cal.end() ? it->second : Fallback(RangeKey(c));
+	}
+
+	float Percentile(const std::vector<float>& sorted, float p)
+	{
+		return sorted[static_cast<std::size_t>(p * static_cast<float>(sorted.size() - 1))];
+	}
+}
+
+classifier::Calibration classifier::Calibrate(RE::TESDataHandler* dh)
+{
+	const auto&                                cfg = Config::Get();
+	std::map<std::string, std::vector<float>> samples;
+
+	for (auto* w : dh->GetFormArray<RE::TESObjectWEAP>()) {
+		if (!w || !alu::InList(cfg.vanillaPlugins, alu::PluginOf(w))) continue;
+		Candidate c;
+		if (inspector::CheckStructural(w, c, true)) continue;
+		samples[RangeKey(c)].push_back(c.stat);
+	}
+	for (auto* a : dh->GetFormArray<RE::TESObjectARMO>()) {
+		if (!a || !alu::InList(cfg.vanillaPlugins, alu::PluginOf(a))) continue;
+		Candidate c;
+		if (inspector::CheckStructural(a, c, true)) continue;
+		samples[RangeKey(c)].push_back(c.stat);
+	}
+
+	Calibration cal;
+	for (auto& [key, v] : samples) {
+		if (v.size() < 8) continue;  // poucas amostras: usa a tabela de reserva
+		std::sort(v.begin(), v.end());
+		Range r;
+		r.lo = Percentile(v, 0.05f);
+		r.hi = Percentile(v, 0.95f);
+		r.samples = v.size();
+		if (r.hi <= r.lo) r.hi = r.lo + 1.0f;
+		cal[key] = r;
+	}
+	return cal;
+}
+
+float classifier::PowerOf(const Candidate& c, const Calibration& cal)
+{
+	const auto r = Lookup(cal, c);
+	return (c.stat - r.lo) / (r.hi - r.lo);
+}
+
+int classifier::AbsTier(float power)
+{
+	const float p = std::clamp(power, 0.0f, 0.9999f);
+	return std::min(kTierCount - 1, static_cast<int>(std::floor(p * static_cast<float>(kTierCount))));
+}
+
+std::optional<std::string> classifier::Score(Candidate& c, const Calibration& cal)
+{
+	const auto& cfg = Config::Get();
+	const auto  r = Lookup(cal, c);
+
+	if (c.category == Category::kWeapon && c.stat <= 0.0f) return "dano zero";
+	if (cfg.maxOverVanilla > 0.0f && c.stat > r.hi * cfg.maxOverVanilla) return "stat absurdo (acima de maxOverVanilla)";
+
+	c.power = PowerOf(c, cal);
+	return std::nullopt;
 }
 
 std::vector<classifier::GroupInfo> classifier::Classify(std::vector<Candidate>& items)
@@ -21,7 +106,6 @@ std::vector<classifier::GroupInfo> classifier::Classify(std::vector<Candidate>& 
 
 	std::map<std::pair<std::string, int>, std::vector<Candidate*>> groups;
 	for (auto& c : items) {
-		c.power = c.baseline > 0.0f ? c.stat / c.baseline : 0.0f;
 		c.tierAbs = AbsTier(c.power);
 		groups[{ c.plugin, static_cast<int>(c.category) }].push_back(&c);
 	}
@@ -33,37 +117,31 @@ std::vector<classifier::GroupInfo> classifier::Classify(std::vector<Candidate>& 
 		std::sort(powers.begin(), powers.end());
 
 		const std::size_t n = powers.size();
-		const float       p90 = powers[static_cast<std::size_t>(0.9f * static_cast<float>(n - 1))];
-		const bool        inflated = p90 > cfg.inflationThreshold;
 		const bool        enoughForRel = n >= cfg.minItemsForRelative;
 
 		GroupInfo info;
 		info.plugin = key.first;
 		info.category = static_cast<Category>(key.second);
 		info.count = n;
-		info.p90 = p90;
-		info.inflated = inflated;
-
-		if (cfg.mode == "absolute" || !enoughForRel) {
-			info.method = enoughForRel ? "absoluto" : "absoluto (poucos itens)";
-		} else if (cfg.mode == "relative" || inflated) {
-			info.method = inflated ? "relativo (mod inflado)" : "relativo";
-		} else {
-			info.method = "hibrido";
-		}
+		info.p90 = powers[static_cast<std::size_t>(0.9f * static_cast<float>(n - 1))];
+		if (cfg.mode == "absolute") info.method = "absoluto";
+		else if (!enoughForRel) info.method = "absoluto (poucos itens)";
+		else if (cfg.mode == "relative") info.method = "relativo";
+		else info.method = "hibrido (relativo limitado a +-1 tier)";
 
 		for (auto* c : members) {
 			const auto  rank = static_cast<std::size_t>(std::lower_bound(powers.begin(), powers.end(), c->power) - powers.begin());
 			const float pct = n > 1 ? static_cast<float>(rank) / static_cast<float>(n - 1) : 0.5f;
-			c->tierRel = std::min(kTierCount - 1, static_cast<int>(pct * kTierCount));
+			c->tierRel = std::min(kTierCount - 1, static_cast<int>(pct * static_cast<float>(kTierCount)));
 
 			int t;
 			if (cfg.mode == "absolute" || !enoughForRel) {
 				t = c->tierAbs;
-			} else if (cfg.mode == "relative" || inflated) {
+			} else if (cfg.mode == "relative") {
 				t = c->tierRel;
 			} else {
-				t = (c->tierAbs + c->tierRel + 1) / 2;
+				// O ranking dentro do mod reordena os itens, mas nunca foge mais de 1 tier do valor absoluto.
+				t = std::clamp(c->tierRel, c->tierAbs - 1, c->tierAbs + 1);
 			}
 
 			for (auto& [name, ov] : cfg.pluginOverrides) {

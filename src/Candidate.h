@@ -13,11 +13,15 @@ struct Candidate
 	Category            category{ Category::kWeapon };
 	std::string         plugin;
 	std::string         name;
-	std::string         subtype;       // ex.: OneHandSword, Body
-	float               stat{ 0.0f };      // dano ou armadura lidos do item
-	float               baseline{ 0.0f };  // valor do item de ferro equivalente (vanilla)
-	float               power{ 0.0f };     // stat / baseline
+	std::string         subtype;     // ex.: OneHandSword, Body
+	float               stat{ 0.0f };   // dano ou armadura lidos do item
+	float               power{ 0.0f };  // (stat - lo) / (hi - lo) na faixa vanilla da mesma classe
 	int                 tierAbs{ 0 };
 	int                 tierRel{ 0 };
 	int                 tier{ 0 };
 };
+
+inline std::string RangeKey(const Candidate& c)
+{
+	return std::string(c.category == Category::kWeapon ? "weapon:" : "armor:") + c.subtype;
+}
