@@ -20,6 +20,23 @@ namespace alu
 		return out;
 	}
 
+	// Minusculas, com acentos latinos convertidos para a letra base ("couraça" -> "couraca").
+	inline std::string Deaccent(std::string_view s)
+	{
+		static constexpr const char* kMap = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+		std::string out;
+		for (std::size_t i = 0; i < s.size(); ++i) {
+			const auto ch = static_cast<unsigned char>(s[i]);
+			if (ch < 0x80) {
+				out.push_back(static_cast<char>(std::tolower(ch)));
+			} else if (ch == 0xC3 && i + 1 < s.size()) {
+				const auto next = static_cast<unsigned char>(s[++i]);
+				if (next >= 0x80 && next <= 0xBF) out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(kMap[next - 0x80]))));
+			}
+		}
+		return out;
+	}
+
 	inline bool IEquals(std::string_view a, std::string_view b) { return Lower(a) == Lower(b); }
 
 	inline bool InList(const std::vector<std::string>& list, std::string_view s)

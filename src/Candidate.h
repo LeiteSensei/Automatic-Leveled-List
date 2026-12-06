@@ -16,6 +16,8 @@ struct Candidate
 	std::string         subtype;     // ex.: OneHandSword, Body
 	float               stat{ 0.0f };   // dano ou armadura lidos do item
 	float               power{ 0.0f };  // (stat - lo) / (hi - lo) na faixa vanilla da mesma classe
+	float               rawPower{ 0.0f };  // power do proprio item, antes do nivelamento por conjunto
+	std::string         setKey;            // identifica o conjunto (so armaduras)
 	int                 tierAbs{ 0 };
 	int                 tierRel{ 0 };
 	int                 tier{ 0 };
