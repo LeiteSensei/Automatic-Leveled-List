@@ -1,6 +1,6 @@
 #include "Inspector.h"
 #include "Config.h"
-#include "Util.h"
+#include "AluHelpers.h"
 
 namespace
 {
@@ -11,19 +11,19 @@ namespace
 	std::optional<std::string> CheckCommon(RE::TESBoundObject* form, bool enchanted)
 	{
 		const auto& cfg = Config::Get();
-		const auto  plugin = util::PluginOf(form);
+		const auto  plugin = alu::PluginOf(form);
 		if (plugin.empty()) return "sem plugin de origem";
-		if (util::InList(cfg.vanillaPlugins, plugin)) return "item vanilla";
-		if (util::InList(cfg.blacklistPlugins, plugin)) return "plugin na blacklist";
-		if (util::InList(cfg.blacklistFormIds, util::FormKey(form))) return "FormID na blacklist";
+		if (alu::InList(cfg.vanillaPlugins, plugin)) return "item vanilla";
+		if (alu::InList(cfg.blacklistPlugins, plugin)) return "plugin na blacklist";
+		if (alu::InList(cfg.blacklistFormIds, alu::FormKey(form))) return "FormID na blacklist";
 
 		const char*       rawName = form->GetName();
 		const std::string name = rawName ? rawName : "";
 		if (name.empty()) return "sem nome";
 
-		const auto lname = util::Lower(name);
+		const auto lname = alu::Lower(name);
 		for (auto& s : cfg.blacklistNameContains) {
-			if (!s.empty() && lname.find(util::Lower(s)) != std::string::npos) {
+			if (!s.empty() && lname.find(alu::Lower(s)) != std::string::npos) {
 				return "nome bloqueado (" + s + ")";
 			}
 		}
@@ -78,7 +78,7 @@ std::optional<std::string> inspector::Check(RE::TESObjectWEAP* w, Candidate& c)
 
 	c.form = w;
 	c.category = Category::kWeapon;
-	c.plugin = util::PluginOf(w);
+	c.plugin = alu::PluginOf(w);
 	c.name = w->GetName();
 	c.subtype = WeaponTypeName(type);
 	c.stat = static_cast<float>(w->GetAttackDamage());
@@ -119,7 +119,7 @@ std::optional<std::string> inspector::Check(RE::TESObjectARMO* a, Candidate& c)
 
 	c.form = a;
 	c.category = Category::kArmor;
-	c.plugin = util::PluginOf(a);
+	c.plugin = alu::PluginOf(a);
 	c.name = a->GetName();
 	c.subtype = subtype;
 	c.stat = static_cast<float>(a->armorRating) / kArmorScale;

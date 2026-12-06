@@ -1,6 +1,6 @@
 #include "Classifier.h"
 #include "Config.h"
-#include "Util.h"
+#include "AluHelpers.h"
 
 namespace
 {
@@ -67,7 +67,7 @@ std::vector<classifier::GroupInfo> classifier::Classify(std::vector<Candidate>& 
 			}
 
 			for (auto& [name, ov] : cfg.pluginOverrides) {
-				if (util::IEquals(name, c->plugin)) {
+				if (alu::IEquals(name, c->plugin)) {
 					t = std::clamp(t, ov.minTier, ov.maxTier);
 					break;
 				}
