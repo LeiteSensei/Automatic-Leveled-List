@@ -7,22 +7,29 @@
   "vanillaPlugins": ["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"],
 
   "blacklist": {
-    "plugins": [],
+    // Exemplo: mod de museu/exibicao, os itens nao devem aparecer como loot
+    "plugins": ["LegacyoftheDragonborn.esm"],
     "formIds": [],
-    "nameContains": ["debug", "dummy", "do not use", "unused", "dnu "]
+    // Casa sem acento e sem diferenciar maiusculas: "(replica)" tambem pega "(réplica)"
+    "nameContains": ["debug", "dummy", "do not use", "unused", "dnu ", "blabla", "empty weapon", "(replica)", "(rplica)", "fishing rod", "vara de pesca", "vara de pescar"]
   },
 
   "classification": {
     "tierLevels": [1, 8, 18, 30, 42],
     "mode": "hybrid",
-    "inflationThreshold": 3.0,
+    // Rejeita itens com stat acima de N vezes o maximo vanilla da classe (cheats, mods inflados). 0 = desliga.
+    "maxOverVanilla": 2.0,
     "minItemsForRelative": 6,
     "pluginOverrides": {
       "ExemploDeMod.esp": { "minTier": 1, "maxTier": 3 }
     }
   },
 
-  "limits": { "maxEntriesPerList": 255 },
+  "limits": {
+    "maxEntriesPerList": 255,
+    // Maximo de itens "quase iguais" (mesmo plugin, tipo, stat e tier) por lista alvo. Evita inundar com recolors. 0 = sem limite.
+    "variantCap": 3
+  },
 
   "targets": [
     {
