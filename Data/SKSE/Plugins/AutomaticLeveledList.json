@@ -1,1 +1,36 @@
+{
+  "dryRun": true,
+  "includeWeapons": true,
+  "includeArmor": true,
+  "includeEnchanted": false,
 
+  "vanillaPlugins": ["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"],
+
+  "blacklist": {
+    "plugins": [],
+    "formIds": [],
+    "nameContains": ["debug", "dummy", "do not use", "unused", "dnu "]
+  },
+
+  "classification": {
+    "tierLevels": [1, 8, 18, 30, 42],
+    "mode": "hybrid",
+    "inflationThreshold": 3.0,
+    "minItemsForRelative": 6,
+    "pluginOverrides": {
+      "ExemploDeMod.esp": { "minTier": 1, "maxTier": 3 }
+    }
+  },
+
+  "limits": { "maxEntriesPerList": 255 },
+
+  "targets": [
+    {
+      "enabled": false,
+      "list": "Skyrim.esm|0x00000000",
+      "category": "weapon",
+      "tierMin": 0,
+      "tierMax": 4
+    }
+  ]
+}
