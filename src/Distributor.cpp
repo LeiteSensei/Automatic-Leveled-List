@@ -17,6 +17,9 @@ namespace
 	struct ListInfo
 	{
 		std::string              key;
+		std::string              editorId;
+		int                      lvMin{ 9999 };
+		int                      lvMax{ 0 };
 		std::uint32_t            entries{ 0 };
 		std::uint32_t            plain{ 0 };
 		std::uint32_t            weapons{ 0 };
@@ -37,10 +40,13 @@ namespace
 
 			ListInfo info;
 			info.key = alu::FormKey(lvli);
+			if (const char* eid = lvli->GetFormEditorID()) info.editorId = eid;  // so preenchido se o po3 Tweaks (ou similar) estiver instalado
 			info.entries = lvli->numEntries;
 			for (std::uint32_t i = 0; i < lvli->numEntries; ++i) {
 				auto* f = lvli->entries[i].form;
 				if (!f) continue;
+				info.lvMin = std::min<int>(info.lvMin, lvli->entries[i].level);
+				info.lvMax = std::max<int>(info.lvMax, lvli->entries[i].level);
 
 				Candidate c;
 				bool      ok = false;
@@ -212,7 +218,7 @@ void distributor::Run()
 
 		rep << "== Calibracao vanilla (power 0 = lo, 1 = hi; tipos sem linha usam a tabela de reserva) ==\n";
 		for (auto& [k, r] : cal) {
-			rep << "  " << k << "  lo=" << r.lo << "  hi=" << r.hi << "  amostras=" << r.samples << "\n";
+			rep << "  " << k << "  lo=" << r.lo << "  hi=" << r.hi << "  max=" << r.max << "  amostras=" << r.samples << "\n";
 		}
 
 		rep << "\n== Itens rejeitados por motivo ==\n";
@@ -232,8 +238,8 @@ void distributor::Run()
 		rep << "\n== Leveled lists vanilla de equipamento comum (candidatas a alvo) ==\n";
 		for (auto& l : DiscoverLists(dh, cal)) {
 			const char* cat = (l.weapons && l.armors) ? "mixed" : (l.weapons ? "weapon" : "armor");
-			rep << "  " << l.key << "  [" << cat << "]  T" << l.tMin << "-T" << l.tMax << "  entradas=" << l.entries << "  planas=" << l.plain
-				<< "  ex.: ";
+			rep << "  " << l.key << (l.editorId.empty() ? "" : "  (" + l.editorId + ")") << "  [" << cat << "]  T" << l.tMin << "-T" << l.tMax
+				<< "  nivel=" << l.lvMin << "-" << l.lvMax << "  entradas=" << l.entries << "  planas=" << l.plain << "  ex.: ";
 			for (auto& s : l.samples) rep << s << "; ";
 			rep << "\n";
 		}

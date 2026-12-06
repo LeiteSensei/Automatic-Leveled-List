@@ -28,11 +28,11 @@ struct Config
 	std::vector<std::string> vanillaPlugins{ "Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm" };
 	std::vector<std::string> blacklistPlugins;
 	std::vector<std::string> blacklistFormIds;
-	std::vector<std::string> blacklistNameContains{ "debug", "dummy", "do not use", "unused", "dnu ", "blabla", "empty weapon", "(replica)", "(rplica)", "fishing rod", "vara de pesca", "vara de pescar" };
+	std::vector<std::string> blacklistNameContains{ "debug", "dummy", "do not use", "unused", "dnu ", "blabla", "empty weapon", "replica", "(rplica)", "fishing rod", "vara de pesca", "vara de pescar", "alaude", "parasol", "prancha", "roda de carroca", "timao", "vassoura" };
 
 	std::vector<std::uint16_t>            tierLevels{ 1, 8, 18, 30, 42 };
-	std::string                           mode{ "hybrid" };  // absolute | relative | hybrid
-	float                                 maxOverVanilla{ 2.0f };  // rejeita stat > N x maximo vanilla (0 = desliga)
+	std::string                           mode{ "absolute" };  // absolute | relative | hybrid
+	float                                 maxOverVanilla{ 1.5f };  // rejeita stat > N x maximo vanilla (0 = desliga)
 	std::size_t                           minItemsForRelative{ 6 };
 	std::map<std::string, PluginOverride> pluginOverrides;
 

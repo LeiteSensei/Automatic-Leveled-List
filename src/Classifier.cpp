@@ -49,16 +49,28 @@ classifier::Calibration classifier::Calibrate(RE::TESDataHandler* dh)
 	const auto&                                cfg = Config::Get();
 	std::map<std::string, std::vector<float>> samples;
 
+	// So conta item que o vanilla de fato coloca em alguma leveled list (equipamento "real").
+	// Isso deixa de fora itens de teste, de criatura, de quest, com dano 0 etc., que puxavam o minimo para 0.
+	std::unordered_set<RE::FormID> inLists;
+	for (auto* lvli : dh->GetFormArray<RE::TESLevItem>()) {
+		if (!lvli || !alu::InList(cfg.vanillaPlugins, alu::PluginOf(lvli))) continue;
+		for (std::uint32_t i = 0; i < lvli->numEntries; ++i) {
+			if (auto* f = lvli->entries[i].form) inLists.insert(f->GetFormID());
+		}
+	}
+
 	for (auto* w : dh->GetFormArray<RE::TESObjectWEAP>()) {
-		if (!w || !alu::InList(cfg.vanillaPlugins, alu::PluginOf(w))) continue;
+		if (!w || !alu::InList(cfg.vanillaPlugins, alu::PluginOf(w)) || !inLists.contains(w->GetFormID())) continue;
 		Candidate c;
 		if (inspector::CheckStructural(w, c, true)) continue;
+		if (c.stat <= 0.0f) continue;
 		samples[RangeKey(c)].push_back(c.stat);
 	}
 	for (auto* a : dh->GetFormArray<RE::TESObjectARMO>()) {
-		if (!a || !alu::InList(cfg.vanillaPlugins, alu::PluginOf(a))) continue;
+		if (!a || !alu::InList(cfg.vanillaPlugins, alu::PluginOf(a)) || !inLists.contains(a->GetFormID())) continue;
 		Candidate c;
 		if (inspector::CheckStructural(a, c, true)) continue;
+		if (c.stat <= 0.0f) continue;
 		samples[RangeKey(c)].push_back(c.stat);
 	}
 
@@ -69,6 +81,7 @@ classifier::Calibration classifier::Calibrate(RE::TESDataHandler* dh)
 		Range r;
 		r.lo = Percentile(v, 0.05f);
 		r.hi = Percentile(v, 0.95f);
+		r.max = v.back();
 		r.samples = v.size();
 		if (r.hi <= r.lo) r.hi = r.lo + 1.0f;
 		cal[key] = r;
@@ -117,7 +130,10 @@ std::vector<classifier::GroupInfo> classifier::Classify(std::vector<Candidate>& 
 		std::sort(powers.begin(), powers.end());
 
 		const std::size_t n = powers.size();
-		const bool        enoughForRel = n >= cfg.minItemsForRelative;
+		const bool        enoughItems = n >= cfg.minItemsForRelative;
+		// Se quase todos os itens do mod tem o mesmo stat, o ranking relativo so inventa diferenca (ou rebaixa todos).
+		const bool flat = (powers.back() - powers.front()) < 0.15f;
+		const bool enoughForRel = enoughItems && !flat;
 
 		GroupInfo info;
 		info.plugin = key.first;
@@ -125,13 +141,16 @@ std::vector<classifier::GroupInfo> classifier::Classify(std::vector<Candidate>& 
 		info.count = n;
 		info.p90 = powers[static_cast<std::size_t>(0.9f * static_cast<float>(n - 1))];
 		if (cfg.mode == "absolute") info.method = "absoluto";
-		else if (!enoughForRel) info.method = "absoluto (poucos itens)";
+		else if (!enoughItems) info.method = "absoluto (poucos itens)";
+		else if (flat) info.method = "absoluto (stats quase iguais)";
 		else if (cfg.mode == "relative") info.method = "relativo";
 		else info.method = "hibrido (relativo limitado a +-1 tier)";
 
 		for (auto* c : members) {
-			const auto  rank = static_cast<std::size_t>(std::lower_bound(powers.begin(), powers.end(), c->power) - powers.begin());
-			const float pct = n > 1 ? static_cast<float>(rank) / static_cast<float>(n - 1) : 0.5f;
+			// posicao media entre os empatados (antes: sempre a primeira, o que rebaixava mods com stats iguais)
+			const auto  first = static_cast<float>(std::lower_bound(powers.begin(), powers.end(), c->power) - powers.begin());
+			const auto  last = static_cast<float>(std::upper_bound(powers.begin(), powers.end(), c->power) - powers.begin()) - 1.0f;
+			const float pct = n > 1 ? (0.5f * (first + last)) / static_cast<float>(n - 1) : 0.5f;
 			c->tierRel = std::min(kTierCount - 1, static_cast<int>(pct * static_cast<float>(kTierCount)));
 
 			int t;

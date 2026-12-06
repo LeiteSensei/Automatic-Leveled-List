@@ -7,6 +7,7 @@ namespace classifier
 	{
 		float       lo{ 0.0f };
 		float       hi{ 1.0f };
+		float       max{ 0.0f };  // maior stat vanilla visto (so informativo)
 		std::size_t samples{ 0 };
 	};
 	using Calibration = std::map<std::string, Range>;
