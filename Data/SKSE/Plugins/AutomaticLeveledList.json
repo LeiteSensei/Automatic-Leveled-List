@@ -10,15 +10,17 @@
     // Exemplo: mod de museu/exibicao, os itens nao devem aparecer como loot
     "plugins": ["LegacyoftheDragonborn.esm"],
     "formIds": [],
-    // Casa sem acento e sem diferenciar maiusculas: "(replica)" tambem pega "(réplica)"
-    "nameContains": ["debug", "dummy", "do not use", "unused", "dnu ", "blabla", "empty weapon", "(replica)", "(rplica)", "fishing rod", "vara de pesca", "vara de pescar"]
+    // Casa sem acento e sem diferenciar maiusculas: "replica" tambem pega "réplica"
+    "nameContains": ["debug", "dummy", "do not use", "unused", "dnu ", "blabla", "empty weapon", "replica", "(rplica)", "fishing rod", "vara de pesca", "vara de pescar",
+                         "alaude", "parasol", "prancha", "roda de carroca", "timao", "vassoura"]
   },
 
   "classification": {
     "tierLevels": [1, 8, 18, 30, 42],
-    "mode": "hybrid",
+    // absolute = so o stat contra o vanilla. relative/hybrid usam o ranking dentro do mod (so vale a pena em mods com stats inflados).
+    "mode": "absolute",
     // Rejeita itens com stat acima de N vezes o maximo vanilla da classe (cheats, mods inflados). 0 = desliga.
-    "maxOverVanilla": 2.0,
+    "maxOverVanilla": 1.5,
     "minItemsForRelative": 6,
     "pluginOverrides": {
       "ExemploDeMod.esp": { "minTier": 1, "maxTier": 3 }
