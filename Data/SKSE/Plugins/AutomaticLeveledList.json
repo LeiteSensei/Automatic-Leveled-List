@@ -1,4 +1,5 @@
 {
+  // Deixe true para so gerar relatorio e log. Mude para false para distribuir de verdade.
   "dryRun": true,
   "includeWeapons": true,
   "includeArmor": true,
@@ -22,15 +23,29 @@
     // Rejeita itens com stat acima de N vezes o maximo vanilla da classe (cheats, mods inflados). 0 = desliga.
     "maxOverVanilla": 1.5,
     "minItemsForRelative": 6,
+    // Pecas de armadura do mesmo conjunto (mesmo plugin + nome base) usam o power do corpo, para o conjunto cair no mesmo tier.
+    // setRule: body | max | median
+    "setLeveling": true,
+    "setRule": "body",
+    "setIgnoreWords": [],
     "pluginOverrides": {
       "ExemploDeMod.esp": { "minTier": 1, "maxTier": 3 }
     }
   },
 
+  // Distribuicao automatica: cada item entra nas listas vanilla da mesma classe (espada de uma mao, corpo, botas...)
+  // cuja faixa de power ele alcanca, com o nivel da entrada vanilla mais proxima.
+  "auto": {
+    "enabled": true,
+    "tolerance": 0.08,
+    // No maximo esta fracao de cada lista pode ser de itens modados (0.5 = metade vanilla, metade mod)
+    "maxModdedShare": 0.5
+  },
+
   "limits": {
     "maxEntriesPerList": 255,
-    // Maximo de itens "quase iguais" (mesmo plugin, tipo, stat e tier) por lista alvo. Evita inundar com recolors. 0 = sem limite.
-    "variantCap": 3
+    // Maximo de itens "quase iguais" (mesmo plugin, tipo, stat e tier) por lista. 0 = sem limite (recolors entram; o limite real e maxModdedShare).
+    "variantCap": 0
   },
 
   "targets": [
