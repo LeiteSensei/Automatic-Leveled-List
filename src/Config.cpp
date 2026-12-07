@@ -49,6 +49,9 @@ void Config::Load(const std::filesystem::path& path)
 		Read(c, "mode", mode);
 		Read(c, "maxOverVanilla", maxOverVanilla);
 		Read(c, "minItemsForRelative", minItemsForRelative);
+		Read(c, "setLeveling", setLeveling);
+		Read(c, "setRule", setRule);
+		Read(c, "setIgnoreWords", setIgnoreWords);
 		if (c.contains("pluginOverrides") && c["pluginOverrides"].is_object()) {
 			for (auto& [name, v] : c["pluginOverrides"].items()) {
 				PluginOverride o;
@@ -57,6 +60,12 @@ void Config::Load(const std::filesystem::path& path)
 				pluginOverrides[name] = o;
 			}
 		}
+	}
+
+	if (j.contains("auto") && j["auto"].is_object()) {
+		Read(j["auto"], "enabled", autoEnabled);
+		Read(j["auto"], "tolerance", autoTolerance);
+		Read(j["auto"], "maxModdedShare", maxModdedShare);
 	}
 
 	if (j.contains("limits") && j["limits"].is_object()) {
@@ -72,6 +81,7 @@ void Config::Load(const std::filesystem::path& path)
 			r.tierMin = t.value("tierMin", 0);
 			r.tierMax = t.value("tierMax", kTierCount - 1);
 			r.enabled = t.value("enabled", true);
+			if (t.contains("subtypes") && t["subtypes"].is_array()) r.subtypes = t["subtypes"].get<std::vector<std::string>>();
 			targets.push_back(r);
 		}
 	}

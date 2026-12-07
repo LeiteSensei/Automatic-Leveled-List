@@ -5,6 +5,8 @@
 #include "Config.h"
 #include "Inspector.h"
 
+#include <cmath>
+
 namespace
 {
 	const char* CatName(Category c) { return c == Category::kWeapon ? "weapon" : "armor"; }
@@ -14,8 +16,15 @@ namespace
 		return rule == "both" || (rule == "weapon" && c == Category::kWeapon) || (rule == "armor" && c == Category::kArmor);
 	}
 
+	struct ListEntry
+	{
+		float         power{ 0.0f };
+		std::uint16_t level{ 1 };
+	};
+
 	struct ListInfo
 	{
+		RE::TESLevItem*          list{ nullptr };
 		std::string              key;
 		std::string              editorId;
 		int                      lvMin{ 9999 };
@@ -27,6 +36,12 @@ namespace
 		int                      tMin{ kTierCount };
 		int                      tMax{ 0 };
 		std::vector<std::string> samples;
+
+		bool                   autoOk{ false };  // lista dominada por uma unica classe (ex.: so espadas de uma mao)
+		std::string            domKey;
+		float                  pMin{ 1e9f };
+		float                  pMax{ -1e9f };
+		std::vector<ListEntry> ve;  // power e nivel das entradas da classe dominante
 	};
 
 	// Lista leveled lists vanilla "de equipamento comum" (maioria de armas/armaduras NAO encantadas),
@@ -39,7 +54,10 @@ namespace
 			if (!lvli || !alu::InList(cfg.vanillaPlugins, alu::PluginOf(lvli))) continue;
 
 			ListInfo info;
+			info.list = lvli;
 			info.key = alu::FormKey(lvli);
+			struct Rec { std::string key; float power; std::uint16_t level; };
+			std::vector<Rec> recs;
 			if (const char* eid = lvli->GetFormEditorID()) info.editorId = eid;  // so preenchido se o po3 Tweaks (ou similar) estiver instalado
 			info.entries = lvli->numEntries;
 			for (std::uint32_t i = 0; i < lvli->numEntries; ++i) {
@@ -61,11 +79,26 @@ namespace
 				if (c.category == Category::kWeapon) ++info.weapons;
 				else ++info.armors;
 
-				const int t = classifier::AbsTier(classifier::PowerOf(c, cal));
+				const float pw = classifier::PowerOf(c, cal);
+				recs.push_back({ RangeKey(c), pw, lvli->entries[i].level });
+				const int t = classifier::AbsTier(pw);
 				info.tMin = std::min(info.tMin, t);
 				info.tMax = std::max(info.tMax, t);
 				if (info.samples.size() < 3) info.samples.push_back(c.name);
 			}
+			std::map<std::string, std::size_t> kc;
+			for (auto& r : recs) ++kc[r.key];
+			std::size_t domN = 0;
+			for (auto& [k, n] : kc) {
+				if (n > domN) { domN = n; info.domKey = k; }
+			}
+			for (auto& r : recs) {
+				if (r.key != info.domKey) continue;
+				info.ve.push_back({ r.power, r.level });
+				info.pMin = std::min(info.pMin, r.power);
+				info.pMax = std::max(info.pMax, r.power);
+			}
+			info.autoOk = domN >= 3 && domN * 10 >= info.plain * 7;
 			if (info.plain >= 3 && info.plain * 10 >= info.entries * 7) out.push_back(std::move(info));
 		}
 
@@ -81,14 +114,14 @@ namespace
 	}
 
 	// Escolhe ate 'capacity' itens, alternando entre plugins e limitando variantes quase identicas.
-	std::vector<const Candidate*> Pick(const std::vector<const Candidate*>& pool, std::size_t capacity, std::size_t variantCap)
+	std::vector<const Candidate*> Pick(const std::vector<const Candidate*>& pool, std::size_t capacity, std::size_t variantCap, std::uint32_t salt)
 	{
 		std::map<std::string, std::vector<const Candidate*>> byPlugin;
 		for (auto* c : pool) byPlugin[c->plugin].push_back(c);
 
 		for (auto& [_, v] : byPlugin) {
-			std::sort(v.begin(), v.end(), [](const Candidate* a, const Candidate* b) {
-				return (a->form->GetFormID() * 2654435761u) < (b->form->GetFormID() * 2654435761u);
+			std::sort(v.begin(), v.end(), [salt](const Candidate* a, const Candidate* b) {
+				return ((a->form->GetFormID() ^ salt) * 2654435761u) < ((b->form->GetFormID() ^ salt) * 2654435761u);
 			});
 			if (variantCap > 0) {
 				std::map<std::string, std::size_t> seen;
@@ -115,9 +148,10 @@ namespace
 		return picked;
 	}
 
-	std::size_t Append(RE::TESLevItem* list, const std::vector<const Candidate*>& items)
+	using Placed = std::pair<const Candidate*, std::uint16_t>;
+
+	std::size_t Append(RE::TESLevItem* list, const std::vector<Placed>& items)
 	{
-		const auto&       cfg = Config::Get();
 		const std::size_t oldN = list->numEntries;
 
 		// 'entries' e um RE::SimpleArray: o tamanho real fica num cabecalho antes dos dados.
@@ -139,13 +173,13 @@ namespace
 		}
 
 		std::vector<RE::LEVELED_OBJECT> toAdd;
-		for (auto* c : items) {
+		for (auto& [c, lvl] : items) {
 			if (existing.contains(c->form->GetFormID())) continue;
 			RE::LEVELED_OBJECT e{};
 			e.form = c->form;
 			e.itemExtra = nullptr;
 			e.count = 1;
-			e.level = cfg.tierLevels[static_cast<std::size_t>(c->tier)];
+			e.level = std::max<std::uint16_t>(1, lvl);
 			toAdd.push_back(e);
 		}
 		if (toAdd.empty()) return 0;
@@ -159,6 +193,59 @@ namespace
 		}
 		list->numEntries = static_cast<std::uint8_t>(newN);
 		return toAdd.size();
+	}
+
+	// Distribuicao automatica: cada item entra nas listas vanilla da MESMA classe cuja faixa de power ele alcanca,
+	// com o nivel da entrada vanilla mais proxima em power.
+	void RunAuto(const std::vector<ListInfo>& lists, const std::vector<Candidate>& cands)
+	{
+		const auto& cfg = Config::Get();
+
+		std::map<std::string, std::pair<float, float>> classRange;
+		for (auto& L : lists) {
+			if (!L.autoOk) continue;
+			auto it = classRange.try_emplace(L.domKey, std::make_pair(1e9f, -1e9f)).first;
+			it->second.first = std::min(it->second.first, L.pMin);
+			it->second.second = std::max(it->second.second, L.pMax);
+		}
+
+		std::size_t listsTouched = 0, totalItems = 0, skippedFull = 0;
+		for (auto& L : lists) {
+			if (!L.autoOk || !L.list) continue;
+			const auto& rg = classRange[L.domKey];
+			std::vector<const Candidate*> pool;
+			for (auto& c : cands) {
+				if (RangeKey(c) != L.domKey) continue;
+				const float p = std::clamp(c.power, rg.first, rg.second);  // mods mais fortes/fracos que o vanilla colam nas pontas
+				if (p >= L.pMin - cfg.autoTolerance && p <= L.pMax + cfg.autoTolerance) pool.push_back(&c);
+			}
+			if (pool.empty()) continue;
+
+			const std::size_t used = L.list->numEntries;
+			std::size_t capacity = cfg.maxEntriesPerList > used ? cfg.maxEntriesPerList - used : 0;
+			const float share = std::clamp(cfg.maxModdedShare, 0.01f, 0.99f);
+			capacity = std::min<std::size_t>(capacity, static_cast<std::size_t>(std::ceil(static_cast<float>(L.entries) * share / (1.0f - share))));
+			if (capacity == 0) { ++skippedFull; continue; }
+
+			const auto picked = Pick(pool, capacity, cfg.variantCap, L.list->GetFormID());
+			std::vector<Placed> placed;
+			for (auto* c : picked) {
+				const float p = std::clamp(c->power, rg.first, rg.second);
+				const ListEntry* best = nullptr;
+				for (auto& e : L.ve) {
+					if (!best || std::abs(e.power - p) < std::abs(best->power - p) || (std::abs(e.power - p) == std::abs(best->power - p) && e.level < best->level)) best = &e;
+				}
+				placed.emplace_back(c, best ? best->level : static_cast<std::uint16_t>(1));
+			}
+
+			std::size_t added = placed.size();
+			if (!cfg.dryRun) added = Append(L.list, placed);
+			if (added == 0) continue;
+			++listsTouched;
+			totalItems += added;
+			logger::info("[auto{}] {} ({}) {} itens de {} no pool (vanilla: {}).", cfg.dryRun ? " dryRun" : "", L.key, L.domKey, added, pool.size(), L.entries);
+		}
+		logger::info("[auto] {} listas, {} entradas {}. Listas sem espaco: {}.", listsTouched, totalItems, cfg.dryRun ? "(simulado)" : "adicionadas", skippedFull);
 	}
 }
 
@@ -203,6 +290,8 @@ void distributor::Run()
 	const auto groups = classifier::Classify(cands);
 	logger::info("{} candidatos de {} grupos plugin/categoria.", cands.size(), groups.size());
 
+	const auto lists = DiscoverLists(dh, cal);
+
 	// 4. Relatorio
 	std::filesystem::path reportPath = "Data/SKSE/Plugins/AutomaticLeveledList_Report.txt";
 	std::ofstream         rep(reportPath);
@@ -231,12 +320,12 @@ void distributor::Run()
 			for (auto& c : cands) {
 				if (c.plugin != g.plugin || c.category != g.category) continue;
 				rep << "    T" << c.tier << " (abs " << c.tierAbs << ", rel " << c.tierRel << ")  " << c.name << "  |  " << c.subtype
-					<< "  stat=" << c.stat << " power=" << c.power << "  |  " << alu::FormKey(c.form) << "\n";
+					<< "  stat=" << c.stat << " power=" << c.power << (std::abs(c.rawPower - c.power) > 1e-4f ? " (do item: " + std::to_string(c.rawPower) + ")" : std::string()) << "  |  " << alu::FormKey(c.form) << "\n";
 			}
 		}
 
 		rep << "\n== Leveled lists vanilla de equipamento comum (candidatas a alvo) ==\n";
-		for (auto& l : DiscoverLists(dh, cal)) {
+		for (auto& l : lists) {
 			const char* cat = (l.weapons && l.armors) ? "mixed" : (l.weapons ? "weapon" : "armor");
 			rep << "  " << l.key << (l.editorId.empty() ? "" : "  (" + l.editorId + ")") << "  [" << cat << "]  T" << l.tMin << "-T" << l.tMax
 				<< "  nivel=" << l.lvMin << "-" << l.lvMax << "  entradas=" << l.entries << "  planas=" << l.plain << "  ex.: ";
@@ -249,8 +338,10 @@ void distributor::Run()
 	}
 
 	// 5. Injecao
+	if (cfg.autoEnabled) RunAuto(lists, cands);
+
 	if (cfg.targets.empty()) {
-		logger::info("Nenhum alvo configurado. Nada a injetar.");
+		logger::info("Nenhum alvo manual configurado.");
 		return;
 	}
 	for (auto& rule : cfg.targets) {
@@ -270,16 +361,20 @@ void distributor::Run()
 
 		std::vector<const Candidate*> pool;
 		for (auto& c : cands) {
-			if (CategoryMatches(rule.category, c.category) && c.tier >= rule.tierMin && c.tier <= rule.tierMax) pool.push_back(&c);
+			if (!CategoryMatches(rule.category, c.category) || c.tier < rule.tierMin || c.tier > rule.tierMax) continue;
+			if (!rule.subtypes.empty() && !alu::InList(rule.subtypes, c.subtype)) continue;
+			pool.push_back(&c);
 		}
 		const std::size_t used = list->numEntries;
 		const std::size_t capacity = cfg.maxEntriesPerList > used ? cfg.maxEntriesPerList - used : 0;
-		const auto        picked = Pick(pool, capacity, cfg.variantCap);
+		const auto        picked = Pick(pool, capacity, cfg.variantCap, list->GetFormID());
+		std::vector<Placed> placed;
+		for (auto* c : picked) placed.emplace_back(c, cfg.tierLevels[static_cast<std::size_t>(c->tier)]);
 
 		if (cfg.dryRun) {
-			logger::info("[dryRun] {} receberia {} de {} itens (capacidade {}).", rule.list, picked.size(), pool.size(), capacity);
+			logger::info("[dryRun] {} receberia {} de {} itens (capacidade {}).", rule.list, placed.size(), pool.size(), capacity);
 		} else {
-			const auto added = Append(list, picked);
+			const auto added = Append(list, placed);
 			logger::info("{} recebeu {} itens (pool {}, capacidade {}).", rule.list, added, pool.size(), capacity);
 		}
 	}

@@ -8,6 +8,7 @@ struct TargetRule
 	int         tierMin{ 0 };
 	int         tierMax{ 4 };
 	bool        enabled{ true };
+	std::vector<std::string> subtypes;  // ex.: ["OneHandSword"] ou ["Body"]; vazio = todos
 };
 
 struct PluginOverride
@@ -34,10 +35,17 @@ struct Config
 	std::string                           mode{ "absolute" };  // absolute | relative | hybrid
 	float                                 maxOverVanilla{ 1.5f };  // rejeita stat > N x maximo vanilla (0 = desliga)
 	std::size_t                           minItemsForRelative{ 6 };
+	bool                                  setLeveling{ true };   // pecas do mesmo conjunto (armaduras) usam o mesmo power
+	std::string                           setRule{ "body" };    // body | max | median
+	std::vector<std::string>              setIgnoreWords;        // palavras extras que nao distinguem conjuntos
+
+	bool  autoEnabled{ false };       // distribui nas leveled lists vanilla automaticamente
+	float autoTolerance{ 0.08f };     // margem de power para encaixar um item numa lista
+	float maxModdedShare{ 0.5f };     // fracao maxima de entradas modadas por lista (0.5 = no maximo metade)
 	std::map<std::string, PluginOverride> pluginOverrides;
 
 	std::size_t             maxEntriesPerList{ 255 };
-	std::size_t             variantCap{ 3 };  // max. de itens "iguais" (mesmo plugin/tipo/stat/tier) por lista alvo (0 = sem limite)
+	std::size_t             variantCap{ 0 };  // max. de itens "iguais" (mesmo plugin/tipo/stat/tier) por lista alvo (0 = sem limite)
 	std::vector<TargetRule> targets;
 
 	static Config& Get()

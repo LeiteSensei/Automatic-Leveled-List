@@ -113,9 +113,83 @@ std::optional<std::string> classifier::Score(Candidate& c, const Calibration& ca
 	return std::nullopt;
 }
 
+namespace
+{
+	// Nome base de um conjunto: tira numeros, cores, tipo de peca e palavras de variante.
+	std::string SetKey(const std::string& rawName, const std::vector<std::string>& extra)
+	{
+		static const std::unordered_set<std::string> stop = {
+			"boots", "boot", "gloves", "glove", "gauntlets", "gauntlet", "bracers", "bracer", "armor", "armour", "cuirass", "helm", "helmet",
+			"shield", "shoes", "heels", "top", "body", "dress", "greaves", "sabatons", "armguards", "mask", "hood", "robes",
+			"black", "white", "red", "blue", "green", "brown", "purple", "burgundy", "dark", "gold", "golden", "silver", "azure", "crimson", "yellow",
+			"orange", "grey", "gray", "cream", "pink", "teal", "no", "nude", "lite", "light", "heavy", "v", "i", "ii", "iii", "iv",
+			"botas", "luvas", "manoplas", "bracadeiras", "armadura", "couraca", "capacete", "escudo", "sapatos", "grevas", "perneiras",
+			"capuz", "veste", "vestes", "elmo", "braceletes", "preto", "branco", "vermelho", "azul", "verde", "marrom", "roxo", "escuro", "dourado" };
+		std::vector<std::string> ignore;
+		for (auto& e : extra) ignore.push_back(alu::Deaccent(e));
+
+		const std::string        s = alu::Deaccent(rawName) + " ";
+		std::string              key, tok;
+		std::vector<std::string> kept;
+		for (char ch : s) {
+			if (std::isalnum(static_cast<unsigned char>(ch))) {
+				tok.push_back(ch);
+				continue;
+			}
+			if (tok.empty()) continue;
+			std::string t = tok;
+			if (t.size() > 1 && (t[0] == 'x' || t[0] == 'v')) t.erase(0, 1);
+			const bool numLike = !t.empty() && std::all_of(t.begin(), t.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+			const bool skip = numLike || stop.contains(tok) || std::find(ignore.begin(), ignore.end(), tok) != ignore.end();
+			if (!skip) kept.push_back(tok);
+			tok.clear();
+		}
+		for (auto& k : kept) key += k + " ";
+		return key;
+	}
+
+	// Pecas do mesmo conjunto (mesmo plugin + mesmo nome base) passam a ter o mesmo power,
+	// para o conjunto inteiro cair no mesmo tier em vez de pecas soltas em tiers diferentes.
+	void ApplySetLeveling(std::vector<Candidate>& items)
+	{
+		const auto& cfg = Config::Get();
+		for (auto& c : items) c.rawPower = c.power;
+		if (!cfg.setLeveling) return;
+
+		std::map<std::pair<std::string, std::string>, std::vector<Candidate*>> sets;
+		for (auto& c : items) {
+			if (c.category != Category::kArmor || c.subtype == "Shield") continue;
+			c.setKey = SetKey(c.name, cfg.setIgnoreWords);
+			if (c.setKey.empty()) continue;
+			sets[{ c.plugin, c.setKey }].push_back(&c);
+		}
+		for (auto& [k, v] : sets) {
+			std::map<std::string, int> subs;
+			std::vector<float>         all, bodies;
+			for (auto* c : v) {
+				++subs[c->subtype];
+				all.push_back(c->rawPower);
+				if (c->subtype == "Body") bodies.push_back(c->rawPower);
+			}
+			if (v.size() < 2 || subs.size() < 2) continue;
+
+			auto median = [](std::vector<float> x) {
+				std::sort(x.begin(), x.end());
+				return x[x.size() / 2];
+			};
+			float anchor;
+			if (cfg.setRule == "max") anchor = *std::max_element(all.begin(), all.end());
+			else if (cfg.setRule == "median") anchor = median(all);
+			else anchor = bodies.empty() ? median(all) : *std::max_element(bodies.begin(), bodies.end());
+			for (auto* c : v) c->power = anchor;
+		}
+	}
+}
+
 std::vector<classifier::GroupInfo> classifier::Classify(std::vector<Candidate>& items)
 {
 	const auto& cfg = Config::Get();
+	ApplySetLeveling(items);
 
 	std::map<std::pair<std::string, int>, std::vector<Candidate*>> groups;
 	for (auto& c : items) {
