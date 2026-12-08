@@ -123,6 +123,7 @@ namespace
 			"shield", "shoes", "heels", "top", "body", "dress", "greaves", "sabatons", "armguards", "mask", "hood", "robes",
 			"black", "white", "red", "blue", "green", "brown", "purple", "burgundy", "dark", "gold", "golden", "silver", "azure", "crimson", "yellow",
 			"orange", "grey", "gray", "cream", "pink", "teal", "no", "nude", "lite", "light", "heavy", "v", "i", "ii", "iii", "iv",
+			"breastplate", "add", "upper", "lower", "coat", "outfit", "bodysuit", "corset", "suit", "garb", "attire", "pumps", "wraps", "arm", "leg", "sleeves", "vambraces", "pauldrons", "cape", "socks", "stockings", "without", "slutty", "pulled", "set", "s",
 			"botas", "luvas", "manoplas", "bracadeiras", "armadura", "couraca", "capacete", "escudo", "sapatos", "grevas", "perneiras",
 			"capuz", "veste", "vestes", "elmo", "braceletes", "preto", "branco", "vermelho", "azul", "verde", "marrom", "roxo", "escuro", "dourado" };
 		std::vector<std::string> ignore;

@@ -216,7 +216,7 @@ namespace
 			std::vector<const Candidate*> pool;
 			for (auto& c : cands) {
 				if (RangeKey(c) != L.domKey) continue;
-				const float p = std::clamp(c.power, rg.first, rg.second);  // mods mais fortes/fracos que o vanilla colam nas pontas
+				const float p = std::min(c.power, rg.second);  // so o teto cola: itens mais fortes que o vanilla vao para as listas do topo; mais fracos nao entram
 				if (p >= L.pMin - cfg.autoTolerance && p <= L.pMax + cfg.autoTolerance) pool.push_back(&c);
 			}
 			if (pool.empty()) continue;
@@ -230,7 +230,7 @@ namespace
 			const auto picked = Pick(pool, capacity, cfg.variantCap, L.list->GetFormID());
 			std::vector<Placed> placed;
 			for (auto* c : picked) {
-				const float p = std::clamp(c->power, rg.first, rg.second);
+				const float p = std::min(c->power, rg.second);
 				const ListEntry* best = nullptr;
 				for (auto& e : L.ve) {
 					if (!best || std::abs(e.power - p) < std::abs(best->power - p) || (std::abs(e.power - p) == std::abs(best->power - p) && e.level < best->level)) best = &e;
