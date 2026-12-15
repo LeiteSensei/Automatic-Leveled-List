@@ -12,7 +12,7 @@
     "plugins": ["LegacyoftheDragonborn.esm"],
     "formIds": [],
     // Casa sem acento e sem diferenciar maiusculas: "replica" tambem pega "réplica"
-    "nameContains": ["debug", "dummy", "do not use", "unused", "dnu ", "blabla", "empty weapon", "replica", "(rplica)", "fishing rod", "vara de pesca", "vara de pescar",
+    "nameContains": ["debug", "dummy", "do not use", "unused", "dnu ", "blabla", "empty weapon", "replica", "fishing rod", "vara de pesca", "vara de pescar",
                          "alaude", "parasol", "prancha", "roda de carroca", "timao", "vassoura"]
   },
 
@@ -38,8 +38,15 @@
   "auto": {
     "enabled": true,
     "tolerance": 0.08,
-    // No maximo esta fracao de cada lista pode ser de itens modados (0.5 = metade vanilla, metade mod)
-    "maxModdedShare": 0.5
+    // Itens modados DISTINTOS por lista: no maximo esta fracao (0.5 = tantos itens modados quanto vanilla)
+    "maxModdedShare": 0.5,
+    // Quantas entradas iguais cada item modado recebe. Mais copias = mais chance de sair no sorteio
+    // (com copies 2 e maxModdedShare 0.5, cerca de 2/3 das entradas da lista passam a ser de mod).
+    "copies": 2,
+    // Leveled list so sorteia entre as entradas do MAIOR nivel que o jogador ja alcancou. Um item colocado num nivel baixo
+    // some quando o jogador passa dele. levelSpan = N faz o item entrar tambem nos N proximos niveis da lista, para continuar aparecendo.
+    // 0 = so no nivel proprio (como na v0.4). Comece testando 1 ou 2.
+    "levelSpan": 0
   },
 
   "limits": {
