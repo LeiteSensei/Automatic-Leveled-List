@@ -20,9 +20,9 @@ namespace
 		const std::string name = rawName ? rawName : "";
 		if (name.empty()) return "sem nome";
 
-		const auto folded = alu::FoldAscii(name);
+		const auto folded = alu::Deaccent(name);
 		for (auto& s : cfg.blacklistNameContains) {
-			const auto p = alu::FoldAscii(s);
+			const auto p = alu::Deaccent(s);
 			if (!p.empty() && folded.find(p) != std::string::npos) {
 				return "nome bloqueado (" + s + ")";
 			}

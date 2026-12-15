@@ -66,6 +66,8 @@ void Config::Load(const std::filesystem::path& path)
 		Read(j["auto"], "enabled", autoEnabled);
 		Read(j["auto"], "tolerance", autoTolerance);
 		Read(j["auto"], "maxModdedShare", maxModdedShare);
+		Read(j["auto"], "copies", autoCopies);
+		Read(j["auto"], "levelSpan", autoLevelSpan);
 	}
 
 	if (j.contains("limits") && j["limits"].is_object()) {
@@ -91,4 +93,6 @@ void Config::Load(const std::filesystem::path& path)
 		tierLevels = { 1, 8, 18, 30, 42 };
 	}
 	maxEntriesPerList = std::min<std::size_t>(maxEntriesPerList, 255);
+	autoCopies = std::clamp(autoCopies, 1, 10);
+	autoLevelSpan = std::clamp(autoLevelSpan, 0, 4);
 }

@@ -150,9 +150,10 @@ namespace
 
 	using Placed = std::pair<const Candidate*, std::uint16_t>;
 
-	std::size_t Append(RE::TESLevItem* list, const std::vector<Placed>& items)
+	std::size_t Append(RE::TESLevItem* list, const std::vector<Placed>& items, std::size_t limit)
 	{
 		const std::size_t oldN = list->numEntries;
+		limit = std::min<std::size_t>(limit, 255);
 
 		// 'entries' e um RE::SimpleArray: o tamanho real fica num cabecalho antes dos dados.
 		// Se nao bater com numEntries, nao mexemos (evita corromper memoria).
@@ -172,6 +173,7 @@ namespace
 			if (entry.form) existing.insert(entry.form->GetFormID());
 		}
 
+		// 'existing' so tem as entradas ORIGINAIS: o mesmo item pode se repetir (copias) e entrar em varios niveis.
 		std::vector<RE::LEVELED_OBJECT> toAdd;
 		for (auto& [c, lvl] : items) {
 			if (existing.contains(c->form->GetFormID())) continue;
@@ -182,24 +184,31 @@ namespace
 			e.level = std::max<std::uint16_t>(1, lvl);
 			toAdd.push_back(e);
 		}
+		if (limit <= oldN) return 0;
+		if (oldN + toAdd.size() > limit) toAdd.resize(limit - oldN);
 		if (toAdd.empty()) return 0;
 
 		const std::size_t newN = oldN + toAdd.size();
-		if (newN > 255) return 0;
-
 		list->entries.resize(newN);  // aloca com o heap do jogo, no formato que o jogo espera
 		for (std::size_t i = 0; i < toAdd.size(); ++i) {
 			list->entries[oldN + i] = toAdd[i];
 		}
 		list->numEntries = static_cast<std::uint8_t>(newN);
+
+		// releitura: confirma que a lista realmente ficou com o tamanho esperado
+		if (list->numEntries != newN || list->entries.size() != newN) {
+			logger::warn("{}: apos escrever, numEntries={} e tamanho real={} (esperado {}).", alu::FormKey(list), list->numEntries, list->entries.size(), newN);
+		}
 		return toAdd.size();
 	}
 
 	// Distribuicao automatica: cada item entra nas listas vanilla da MESMA classe cuja faixa de power ele alcanca,
 	// com o nivel da entrada vanilla mais proxima em power.
-	void RunAuto(const std::vector<ListInfo>& lists, const std::vector<Candidate>& cands)
+	void RunAuto(const std::vector<ListInfo>& lists, const std::vector<Candidate>& cands, std::ofstream* detail)
 	{
-		const auto& cfg = Config::Get();
+		const auto&       cfg = Config::Get();
+		const std::size_t copies = static_cast<std::size_t>(cfg.autoCopies);
+		const std::size_t span = static_cast<std::size_t>(cfg.autoLevelSpan);
 
 		std::map<std::string, std::pair<float, float>> classRange;
 		for (auto& L : lists) {
@@ -209,7 +218,7 @@ namespace
 			it->second.second = std::max(it->second.second, L.pMax);
 		}
 
-		std::size_t listsTouched = 0, totalItems = 0, skippedFull = 0;
+		std::size_t listsTouched = 0, totalEntries = 0, totalDistinct = 0, skippedFull = 0;
 		for (auto& L : lists) {
 			if (!L.autoOk || !L.list) continue;
 			const auto& rg = classRange[L.domKey];
@@ -221,31 +230,60 @@ namespace
 			}
 			if (pool.empty()) continue;
 
+			// Niveis distintos que a lista ja usa (classe dominante), para o "levelSpan"
+			std::vector<std::uint16_t> levels;
+			for (auto& e : L.ve) levels.push_back(e.level);
+			std::sort(levels.begin(), levels.end());
+			levels.erase(std::unique(levels.begin(), levels.end()), levels.end());
+
 			const std::size_t used = L.list->numEntries;
-			std::size_t capacity = cfg.maxEntriesPerList > used ? cfg.maxEntriesPerList - used : 0;
-			const float share = std::clamp(cfg.maxModdedShare, 0.01f, 0.99f);
-			capacity = std::min<std::size_t>(capacity, static_cast<std::size_t>(std::ceil(static_cast<float>(L.entries) * share / (1.0f - share))));
+			const std::size_t room = cfg.maxEntriesPerList > used ? cfg.maxEntriesPerList - used : 0;
+			const float       share = std::clamp(cfg.maxModdedShare, 0.01f, 0.99f);
+			// maxModdedShare vale para itens DISTINTOS; as copias e os niveis extras multiplicam o peso de cada um
+			std::size_t capacity = static_cast<std::size_t>(std::ceil(static_cast<float>(L.entries) * share / (1.0f - share)));
+			capacity = std::min(capacity, room / (copies * (1 + span)));
 			if (capacity == 0) { ++skippedFull; continue; }
 
 			const auto picked = Pick(pool, capacity, cfg.variantCap, L.list->GetFormID());
-			std::vector<Placed> placed;
+			std::vector<Placed>                                 placed;
+			std::vector<std::pair<const Candidate*, std::string>> info;  // para o arquivo de detalhes
 			for (auto* c : picked) {
-				const float p = std::min(c->power, rg.second);
+				const float      p = std::min(c->power, rg.second);
 				const ListEntry* best = nullptr;
 				for (auto& e : L.ve) {
 					if (!best || std::abs(e.power - p) < std::abs(best->power - p) || (std::abs(e.power - p) == std::abs(best->power - p) && e.level < best->level)) best = &e;
 				}
-				placed.emplace_back(c, best ? best->level : static_cast<std::uint16_t>(1));
+				const std::uint16_t own = best ? best->level : static_cast<std::uint16_t>(1);
+
+				std::vector<std::uint16_t> lvls{ own };
+				for (auto lv : levels) {
+					if (lvls.size() > span) break;
+					if (lv > own) lvls.push_back(lv);
+				}
+				std::string lvText;
+				for (auto lv : lvls) {
+					lvText += (lvText.empty() ? "" : ",") + std::to_string(lv);
+					for (std::size_t k = 0; k < copies; ++k) placed.emplace_back(c, lv);
+				}
+				info.emplace_back(c, lvText);
 			}
 
 			std::size_t added = placed.size();
-			if (!cfg.dryRun) added = Append(L.list, placed);
+			if (!cfg.dryRun) added = Append(L.list, placed, cfg.maxEntriesPerList);
 			if (added == 0) continue;
 			++listsTouched;
-			totalItems += added;
-			logger::info("[auto{}] {} ({}) {} itens de {} no pool (vanilla: {}).", cfg.dryRun ? " dryRun" : "", L.key, L.domKey, added, pool.size(), L.entries);
+			totalEntries += added;
+			totalDistinct += info.size();
+			logger::info("[auto{}] {} ({}) {} itens distintos / {} entradas, de {} no pool (vanilla: {}).", cfg.dryRun ? " dryRun" : "", L.key, L.domKey, info.size(), added, pool.size(), L.entries);
+
+			if (detail && detail->is_open()) {
+				*detail << "[" << L.key << "] " << L.domKey << "  vanilla=" << L.entries << "  distintos=" << info.size() << "  entradas=" << added << "  total_agora=" << L.list->numEntries << "\n";
+				for (auto& [c, lv] : info) {
+					*detail << "    " << c->name << "  |  " << c->plugin << "  |  T" << c->tier << " power=" << c->power << "  |  niveis=" << lv << "  |  " << alu::FormKey(c->form) << "\n";
+				}
+			}
 		}
-		logger::info("[auto] {} listas, {} entradas {}. Listas sem espaco: {}.", listsTouched, totalItems, cfg.dryRun ? "(simulado)" : "adicionadas", skippedFull);
+		logger::info("[auto] {} listas, {} itens distintos, {} entradas {} (copias={}, levelSpan={}). Listas sem espaco: {}.", listsTouched, totalDistinct, totalEntries, cfg.dryRun ? "(simulado)" : "adicionadas", copies, span, skippedFull);
 	}
 }
 
@@ -338,7 +376,21 @@ void distributor::Run()
 	}
 
 	// 5. Injecao
-	if (cfg.autoEnabled) RunAuto(lists, cands);
+	if (cfg.autoEnabled) {
+		std::filesystem::path detailPath = "Data/SKSE/Plugins/AutomaticLeveledList_Added.txt";
+		std::ofstream         detail(detailPath);
+		if (!detail.is_open()) {
+			if (const auto d = logger::log_directory()) {
+				detailPath = *d / "AutomaticLeveledList_Added.txt";
+				detail.open(detailPath);
+			}
+		}
+		if (detail.is_open()) {
+			detail << "\xEF\xBB\xBF" << "AutomaticLeveledList - itens adicionados por lista (dryRun = " << (cfg.dryRun ? "true" : "false") << ")\n\n";
+			logger::info("Detalhes das listas em '{}'.", detailPath.string());
+		}
+		RunAuto(lists, cands, detail.is_open() ? &detail : nullptr);
+	}
 
 	if (cfg.targets.empty()) {
 		logger::info("Nenhum alvo manual configurado.");
@@ -374,7 +426,7 @@ void distributor::Run()
 		if (cfg.dryRun) {
 			logger::info("[dryRun] {} receberia {} de {} itens (capacidade {}).", rule.list, placed.size(), pool.size(), capacity);
 		} else {
-			const auto added = Append(list, placed);
+			const auto added = Append(list, placed, cfg.maxEntriesPerList);
 			logger::info("{} recebeu {} itens (pool {}, capacidade {}).", rule.list, added, pool.size(), capacity);
 		}
 	}

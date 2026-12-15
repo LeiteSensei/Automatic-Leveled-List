@@ -29,7 +29,7 @@ struct Config
 	std::vector<std::string> vanillaPlugins{ "Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm" };
 	std::vector<std::string> blacklistPlugins;
 	std::vector<std::string> blacklistFormIds;
-	std::vector<std::string> blacklistNameContains{ "debug", "dummy", "do not use", "unused", "dnu ", "blabla", "empty weapon", "replica", "(rplica)", "fishing rod", "vara de pesca", "vara de pescar", "alaude", "parasol", "prancha", "roda de carroca", "timao", "vassoura" };
+	std::vector<std::string> blacklistNameContains{ "debug", "dummy", "do not use", "unused", "dnu ", "blabla", "empty weapon", "replica", "fishing rod", "vara de pesca", "vara de pescar", "alaude", "parasol", "prancha", "roda de carroca", "timao", "vassoura" };
 
 	std::vector<std::uint16_t>            tierLevels{ 1, 8, 18, 30, 42 };
 	std::string                           mode{ "absolute" };  // absolute | relative | hybrid
@@ -41,7 +41,9 @@ struct Config
 
 	bool  autoEnabled{ false };       // distribui nas leveled lists vanilla automaticamente
 	float autoTolerance{ 0.08f };     // margem de power para encaixar um item numa lista
-	float maxModdedShare{ 0.5f };     // fracao maxima de entradas modadas por lista (0.5 = no maximo metade)
+	float maxModdedShare{ 0.5f };     // fracao maxima de ITENS modados distintos por lista (0.5 = no maximo metade)
+	int   autoCopies{ 2 };            // quantas entradas iguais cada item modado recebe (peso no sorteio)
+	int   autoLevelSpan{ 0 };         // alem do nivel proprio, tambem entra em N niveis mais altos da lista (0 = so o proprio)
 	std::map<std::string, PluginOverride> pluginOverrides;
 
 	std::size_t             maxEntriesPerList{ 255 };

@@ -29,9 +29,17 @@ namespace alu
 			const auto ch = static_cast<unsigned char>(s[i]);
 			if (ch < 0x80) {
 				out.push_back(static_cast<char>(std::tolower(ch)));
-			} else if (ch == 0xC3 && i + 1 < s.size()) {
-				const auto next = static_cast<unsigned char>(s[++i]);
-				if (next >= 0x80 && next <= 0xBF) out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(kMap[next - 0x80]))));
+			} else {
+				const bool nextIsCont = i + 1 < s.size() && (static_cast<unsigned char>(s[i + 1]) & 0xC0) == 0x80;
+				if (ch == 0xC3 && nextIsCont) {
+					// UTF-8 (U+00C0..U+00FF)
+					const auto next = static_cast<unsigned char>(s[++i]);
+					out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(kMap[next - 0x80]))));
+				} else if (ch >= 0xC0 && !nextIsCont) {
+					// byte unico Latin-1 / Windows-1252 (nome gravado em encoding antigo)
+					out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(kMap[ch - 0xC0]))));
+				}
+				// demais bytes (outros caracteres UTF-8, simbolos) sao descartados
 			}
 		}
 		return out;
