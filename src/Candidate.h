@@ -21,6 +21,7 @@ struct Candidate
 	int                 tierAbs{ 0 };
 	int                 tierRel{ 0 };
 	int                 tier{ 0 };
+	std::uint8_t        gender{ 0 };       // 0 = ambos, 1 = so feminino, 2 = so masculino (so armaduras)
 };
 
 inline std::string RangeKey(const Candidate& c)
